@@ -58,7 +58,7 @@ Inference supports up to 1,048,576 tokens.
 uv venv --python 3.12
 source .venv/bin/activate
 uv pip install vllm==0.32.0
-uv pip install git+https://github.com/baidu/vLLM-ERNIE.git
+uv pip install git+https://github.com/baidu/vLLM-ERNIE.git@releases/v0.32.0
 ```
 
 The plugin is loaded through the `vllm.general_plugins` entry point in every
