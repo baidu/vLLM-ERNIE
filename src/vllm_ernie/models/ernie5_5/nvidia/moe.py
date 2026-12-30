@@ -112,6 +112,10 @@ def split_sigmoid_sum(logits: torch.Tensor, num_experts: int) -> torch.Tensor:
     return out
 
 
+# Lowest finite fp32 (-FLT_MAX). Triton kernels can only read constexpr globals.
+_FP32_LOWEST = tl.constexpr(torch.finfo(torch.float32).min)
+
+
 @triton.jit
 def _ernie5_5_routing_kernel(
     scores_ptr,
@@ -132,6 +136,10 @@ def _ernie5_5_routing_kernel(
     kofs = tl.arange(0, TOPK_PAD)
     scores = tl.load(scores_ptr + row * stride + offs)
     sel = scores + tl.load(bias_ptr + offs)
+    # NaN never satisfies ``sel == best`` and all -inf rows tie, so clamp
+    # non-finite selection scores to the lowest finite float: the TOPK loop
+    # then always picks a fresh, in-range expert.
+    sel = tl.where(sel > _FP32_LOWEST, sel, _FP32_LOWEST)
     ids = tl.full((TOPK_PAD,), E, dtype=tl.int32)
     vals = tl.zeros((TOPK_PAD,), dtype=tl.float32)
     weights = tl.zeros((TOPK_PAD,), dtype=tl.float32)

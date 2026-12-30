@@ -108,3 +108,23 @@ def test_padding_mask_shorter_than_tokens(monkeypatch):
     assert moe._padding_mask(16).shape == (16,)
     # Naive DP dispatch: the router sees all DP ranks' tokens.
     assert moe._padding_mask(64) is None
+
+
+@pytest.mark.parametrize("topk", [10, 3])
+def test_fused_routing_nonfinite_rows(topk):
+    """NaN and all -inf rows still give TOPK distinct in-range experts."""
+    set_random_seed(0)
+    scores = split_sigmoid_sum(_router_logits(6), 512)
+    scores[0] = float("nan")
+    scores[1] = float("-inf")
+    scores[2, ::2] = float("nan")
+    scores[3, :500] = float("nan")
+    bias = torch.randn(512, device="cuda") * 0.1
+    scale = torch.rand(512, device="cuda") + 2.5
+    weights, ids = ernie5_5_routing(None, scores, topk, True, bias=bias, scale=scale)
+    assert ((ids >= 0) & (ids < 512)).all()
+    assert all(len(set(row.tolist())) == topk for row in ids)
+    clean = scores[2:].nan_to_num(nan=-1e30)
+    ref_w, ref_ids = _ernie5_5_routing_torch(clean, topk, True, bias, scale)
+    assert torch.equal(ids[2:], ref_ids)
+    assert torch.equal(weights[2:], ref_w)
